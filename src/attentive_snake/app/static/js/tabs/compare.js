@@ -215,6 +215,53 @@ function differencesTable() {
   );
 }
 
+/**
+ * One block per seed group (runs <stem>-s<k> with configs equal but for the seed): each run's final training-time
+ * evaluation of the table's metric, then their mean, sample standard deviation and count.
+ */
+function seedGroupsTable(groups) {
+  const definition = tableEvaluationMetric();
+  if (!definition) return h("p", { class: "muted small", text: "This game has no evaluation metric to summarise." });
+  const value = (v) => (typeof v === "number" ? formatMetric(definition, v) : "–");
+  const head = ["run", "train.seed", "state", "final evaluation at step", `final evaluation: ${definition.label}`];
+  const rows = groups.flatMap((group) => {
+    const stats = group.statistics[definition.key];
+    const running = group.runs.filter((run) => ["running", "external"].includes(run.state)).length;
+    const summary = stats && stats.n > 0
+      ? `mean ${value(stats.mean)} · std ${stats.std === null ? "–" : value(stats.std)} · ${stats.n} of ${group.runs.length} seeds`
+      : `no final evaluation yet (${group.runs.length} seeds)`;
+    return [
+      h("tr", { class: "group-row" }, h("th", { colspan: head.length, text: `${group.name}: ${summary}${running ? ` · ${running} still training, so not final` : ""}` })),
+      ...group.runs.map((run) =>
+        h(
+          "tr",
+          {},
+          h("td", { class: "mono", text: run.name }),
+          h("td", { class: "num", text: String(run.seed) }),
+          h("td", { text: run.state }),
+          h("td", { class: "num", text: run.env_steps === null ? "–" : formatSteps(run.env_steps) }),
+          h("td", { class: "num", text: run.statistics ? value(run.statistics[definition.key]) : "not evaluated" }),
+        ),
+      ),
+    ];
+  });
+  return h(
+    "div",
+    {},
+    h("p", { class: "muted small", text: "Selected runs named <name>-s<k> whose configs differ only in the seed. Final evaluation: each run's last evaluation while training. std is the sample standard deviation (n − 1); with few seeds it is a rough guide." }),
+    h(
+      "div",
+      { style: "overflow-x:auto" },
+      h(
+        "table",
+        {},
+        h("thead", {}, h("tr", {}, head.map((t, i) => h("th", { class: i === 1 || i >= 3 ? "num" : null, text: t })))),
+        h("tbody", {}, rows),
+      ),
+    ),
+  );
+}
+
 async function compare() {
   clearTimeout(timer);
   if (checked.size === 0) {
@@ -245,8 +292,10 @@ function renderTables() {
     replace(els.tables);
     return;
   }
+  const groups = data.seed_groups ?? [];
   replace(
     els.tables,
+    groups.length ? h("div", { class: "panel" }, h("h3", { text: "Seed groups" }), seedGroupsTable(groups)) : null,
     h("div", { class: "panel" }, h("h3", { text: "Runs" }), h("div", { style: "overflow-x:auto" }, summaryTable())),
     h("div", { class: "panel" }, h("h3", { text: "Config fields that differ" }), differencesTable()),
   );

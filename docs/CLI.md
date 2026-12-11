@@ -313,6 +313,24 @@ There is no command-line queue: from the terminal, run `scripts/train.py` comman
 Python script inside the app's process can use the same queue (`app.state.launcher`, see
 `src/attentive_snake/app/training_launcher.py`); the HTTP routes are under `/api/queue`.
 
+### Seed sweeps
+
+A result from one seed can be luck. **seeds** in New training (1 to 10) repeats one config with different
+`train.seed` values: with N > 1, "Add to queue" queues N runs `<name>-s1` … `<name>-sN`, seeded `train.seed`,
+`train.seed + 1`, … (everything else, the evaluation seed included, is the same). "Start training" is off for a
+sweep: its runs always go through the queue, so with "runs at once" = 1 they train one after another. The sweep
+is queued whole or not at all: if any of its names is taken, nothing is queued. Each run costs its full budget,
+so plan short ones (for example 3 × 8 minutes on Snake 6x6).
+
+In **Compare**, tick the sweep's runs: a "Seed groups" table lists each run's final evaluation (its last
+evaluation while training) and their mean, sample standard deviation (n − 1) and count, for the metric the
+table shows. Runs form a group when they are named `<stem>-s<k>` with one stem and their configs differ only in
+`train.seed`, `train.checkpoint_dir` and `train.keep_checkpoints`; so a sweep run resumed to a longer budget
+leaves its group, and runs you name that way by hand join one. Over HTTP: `POST /api/queue/sweeps` with the New
+training body plus `"seeds": N`; `POST /api/compare` returns `seed_groups`.
+
+When you report a result, say how many seeds it rests on.
+
 ## Reward search (app)
 
 A reward search adjusts the reward table a run trains on, judged only by how well the model plays. It lives

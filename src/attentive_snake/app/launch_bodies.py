@@ -5,8 +5,10 @@ from typing import Any
 from pydantic import BaseModel, Field
 
 from attentive_snake.app import launch_request
+from attentive_snake.app.errors import invalid_input_as_422
 from attentive_snake.app.launch import parse_experiment
 from attentive_snake.app.launch_request import LaunchRequest
+from attentive_snake.app.seed_sweep import MAX_SEEDS, sweep_requests
 from attentive_snake.run_metadata import clean_description
 
 DESCRIPTION_LENGTH = 2000
@@ -21,6 +23,18 @@ class NewRun(BaseModel):
         """The request for this new run; its game is the config's (422 if the config is invalid)."""
         game = parse_experiment(self.config).game_name
         return launch_request.new_run(game, self.name, self.config, clean_description(self.description))
+
+
+class SeedSweep(NewRun):
+    seeds: int = Field(ge=1, le=MAX_SEEDS, description="queue this many runs <name>-s1 … with train.seed = the config's seed, +1, …")
+
+    def launches(self) -> list[LaunchRequest]:
+        """The sweep's new-run requests (422 if the config is invalid)."""
+        config = parse_experiment(self.config)
+        with invalid_input_as_422():
+            return sweep_requests(
+                config.game_name, self.name, self.config, config.train.seed, self.seeds, clean_description(self.description)
+            )
 
 
 class Resume(BaseModel):

@@ -40,6 +40,18 @@ class TrainingQueue:
             self._save()
             return entry
 
+    def add_all(self, requests: list[LaunchRequest]) -> list[QueueEntry]:
+        """Append every request, in order, or none of them: ``NameReserved`` if any run is waiting already or named twice."""
+        with self._lock:
+            names = [(request.game, request.run) for request in requests]
+            for request in requests:
+                if self._reserved(request.game, request.run) or names.count((request.game, request.run)) > 1:
+                    raise NameReserved(f"run {request.run!r} is already in the training queue.")
+            entries = [new_entry(request) for request in requests]
+            self._entries.extend(entries)
+            self._save()
+            return entries
+
     def entries(self) -> list[QueueEntry]:
         """Every entry, oldest first."""
         with self._lock:

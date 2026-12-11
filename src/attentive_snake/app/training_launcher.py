@@ -47,6 +47,17 @@ class TrainingLauncher:
         self.runner.tick()
         return entry
 
+    def enqueue_all(self, requests: list[LaunchRequest]) -> list[QueueEntry]:
+        """As ``enqueue`` for each request, all or nothing: if any one is refused, none is queued."""
+        for request in requests:
+            plan_launch(self._paths, request)
+        try:
+            entries = self.queue.add_all(requests)
+        except NameReserved as error:
+            raise conflict(str(error)) from error
+        self.runner.tick()
+        return entries
+
     def outcome(self, entry_id: str) -> EntryOutcome:
         """What became of a queued entry (see ``EntryOutcome``)."""
         return self.runner.outcome(entry_id)

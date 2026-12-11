@@ -4,6 +4,7 @@ There is one queue for all games (one machine trains them all); every entry carr
 Adding mirrors the routes that start a run at once (``routes/runs.py``), with the same bodies and
 the same ``?game=`` (default ``snake``; a new run's game is its config's ``[game] name``):
 ``POST /api/queue/runs``, ``POST /api/queue/runs/{name}/fork``, ``POST /api/queue/runs/{name}/resume``.
+``POST /api/queue/sweeps`` queues one new run per seed (``seed_sweep``), all or none.
 """
 
 from fastapi import APIRouter
@@ -11,7 +12,7 @@ from pydantic import BaseModel, Field
 
 from attentive_snake.app.errors import not_found
 from attentive_snake.app.game_lookup import DEFAULT_GAME, GameParam, known_game
-from attentive_snake.app.launch_bodies import Fork, NewRun, Resume
+from attentive_snake.app.launch_bodies import Fork, NewRun, Resume, SeedSweep
 from attentive_snake.app.launch_request import LaunchRequest
 from attentive_snake.app.queue_info import entry_info
 from attentive_snake.app.training_launcher import TrainingLauncher
@@ -48,6 +49,12 @@ def make_router(launcher: TrainingLauncher) -> APIRouter:
     @router.post("/runs", status_code=201)
     def add_new(request: NewRun) -> dict:
         return queued(request.launch())
+
+    @router.post("/sweeps", status_code=201)
+    def add_sweep(request: SeedSweep) -> dict:
+        """Queue runs ``<name>-s1`` … ``<name>-s<seeds>``, or none if any one is refused; ``entries`` in that order."""
+        entries = launcher.enqueue_all(request.launches())
+        return {"entries": [{**entry_info(entry), "outcome": launcher.outcome(entry.id).state} for entry in entries]}
 
     @router.post("/runs/{name}/fork", status_code=201)
     def add_fork(name: str, request: Fork, game: GameParam = DEFAULT_GAME) -> dict:

@@ -33,6 +33,8 @@ const SUBMIT = {
   start: { url: "/api/runs", label: "Start training", busy: "Starting…", then: (result) => navigate("runs", { run: result.name }) },
   queue: { url: "/api/queue/runs", label: "Add to queue", busy: "Adding…", then: () => navigate("queue") },
 };
+const SWEEP_URL = "/api/queue/sweeps"; // more than one seed: queue <name>-s1 … <name>-sN (never started at once)
+const MAX_SEEDS = 10; // as seed_sweep.MAX_SEEDS on the server
 
 let root;
 let game = null; // info of the game the form is built for (null while loading)
@@ -47,6 +49,7 @@ let modelFields;
 let explain;
 let nameWidget;
 let nameEdited = false;
+let seedsWidget;
 let description;
 let rewardSelect;
 let rewardPreview;
@@ -158,7 +161,23 @@ function updateSummary() {
   if (!nameEdited) nameWidget.set(suggestedName());
   const steps = widgets["train.total_env_steps"].get().value;
   const label = schema.algorithms[algorithms.value()].label;
-  summary.textContent = `${picker.value()} trained with ${label} on ${game.title} (${rulesSummary(gameRules())}) for ${formatSteps(steps)} env steps.`;
+  let text = `${picker.value()} trained with ${label} on ${game.title} (${rulesSummary(gameRules())}) for ${formatSteps(steps)} env steps.`;
+  const seeds = seedCount();
+  if (seeds > 1) {
+    const name = nameWidget.get().value || "<name>";
+    const seed = widgets["train.seed"].get().value;
+    const seedText = Number.isInteger(seed) ? ` with train.seed ${seed} to ${seed + seeds - 1}` : "";
+    text += ` ${seeds} seeds: queues ${name}-s1 … ${name}-s${seeds}${seedText}, started as the queue allows; Compare shows their mean and spread.`;
+  }
+  summary.textContent = text;
+  buttons.start.disabled = seeds > 1;
+  buttons.start.title = seeds > 1 ? "Several seeds are always queued: use Add to queue." : "";
+}
+
+/** The seeds field as a whole number (1 if it is empty or not a valid count: the submit check reports it). */
+function seedCount() {
+  const { value, error } = seedsWidget.get();
+  return !error && Number.isInteger(value) && value >= 1 && value <= MAX_SEEDS ? value : 1;
 }
 
 /** Everything that follows from the form's values: the summary line and the parameter count. */
@@ -250,18 +269,25 @@ async function submit(how) {
   const button = buttons[how];
   message(formError, "", "");
   nameWidget.setError("");
+  seedsWidget.setError("");
   const { tables, errors } = currentTables();
   const nameResult = nameWidget.get();
-  if (nameResult.error || errors) {
+  const seedsResult = seedsWidget.get();
+  const seeds = seedsResult.value;
+  const seedsError = seedsResult.error || (Number.isInteger(seeds) && seeds >= 1 && seeds <= MAX_SEEDS ? "" : `Enter a whole number from 1 to ${MAX_SEEDS}.`);
+  if (nameResult.error || seedsError || errors) {
     nameWidget.setError(nameResult.error);
+    seedsWidget.setError(seedsError);
     message(formError, "error", "Some fields need attention (marked in red).");
     return;
   }
+  if (how === "start" && seeds > 1) return; // the button is disabled: several seeds are always queued
   for (const b of Object.values(buttons)) b.disabled = true;
   button.textContent = busy;
   try {
     if (!(await confirmWarnings(tables, tables.game.name))) return; // "Go back": the finally below re-enables the buttons
-    const result = await post(url, { name: nameResult.value, config: tables, description: description.get() });
+    const body = { name: nameResult.value, config: tables, description: description.get() };
+    const result = seeds > 1 ? await post(SWEEP_URL, { ...body, seeds }) : await post(url, body);
     nameEdited = false;
     description.set("");
     then(result);
@@ -273,6 +299,7 @@ async function submit(how) {
   } finally {
     for (const b of Object.values(buttons)) b.disabled = false;
     button.textContent = label;
+    updateSummary(); // Start stays disabled while more than one seed is asked for
   }
 }
 
@@ -298,7 +325,18 @@ function build() {
   continuous = false; // until the server answers for this game's rules
   const nameSpec = { name: "run name", type: "str", nullable: false, description: `Directory under runs/${game.name}/: letters, digits, '.', '_' and '-'.` };
   nameWidget = fieldControl(nameSpec, "");
-  nameWidget.onChange(() => (nameEdited = true));
+  nameWidget.onChange(() => {
+    nameEdited = true;
+    updateSummary();
+  });
+  const seedsSpec = {
+    name: "seeds",
+    type: "int",
+    nullable: false,
+    description: `1: one run. 2 to ${MAX_SEEDS}: queue runs <name>-s1 … <name>-sN, the same config with train.seed, train.seed + 1, …, to report the mean and spread of their final evaluation in Compare.`,
+  };
+  seedsWidget = fieldControl(seedsSpec, 1);
+  seedsWidget.onChange(updateSummary);
   description = descriptionField();
   parameters = parameterCount(currentTables); // before any widget exists: their changes update it
 
@@ -352,7 +390,7 @@ function build() {
   const left = h(
     "div",
     {},
-    panel("Run", h("div", { class: "fields" }, nameWidget.el), description.el),
+    panel("Run", h("div", { class: "fields" }, nameWidget.el, seedsWidget.el), description.el),
     panel("Model", picker.el, parameters.el, modelFields),
     panel(
       "State representation",
