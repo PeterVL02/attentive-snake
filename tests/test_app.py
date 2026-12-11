@@ -21,6 +21,7 @@ from attentive_snake.app.config_diff import differing_fields
 from attentive_snake.app.config_json import experiment_to_json
 from attentive_snake.app.jobs import JobConflict, TrainingJobs
 from attentive_snake.app.paths import PROJECT_ROOT, AppPaths, default_paths
+from attentive_snake.app.seed_sweep import seed_groups, sweep_requests
 from attentive_snake.app.train_command import resume_command
 from attentive_snake.app.watch_sessions import UnknownSession, WatchSessions
 from attentive_snake.config import ExperimentConfig, save_experiment
@@ -31,7 +32,7 @@ from attentive_snake.evaluation.generic_statistics import GENERIC_METRICS
 from attentive_snake.factory import make_env, make_policy
 from attentive_snake.models.registry import KIND_INFO
 from attentive_snake.games.registry import get_game, reload_games
-from attentive_snake.run_dir import config_path, list_checkpoints
+from attentive_snake.run_dir import config_path, evaluations_path, list_checkpoints
 from attentive_snake.run_lock import hold_run_lock
 from attentive_snake.run_metadata import RunEvent, append_event
 from attentive_snake.training import save_checkpoint
@@ -667,6 +668,58 @@ def test_differing_fields():
     assert differing_fields({"x": {"s": {"v": 1}}, "y": {"s": {"v": 1.0}}}) == []  # int vs float is equal
     assert differing_fields({"x": {"s": {"v": 1}}, "y": {"s": {"v": True}}})[0]["field"] == "v"
     assert differing_fields({"x": {"s": {"v": 1}}, "y": {"s": {}}})[0]["values"] == {"x": 1, "y": None}
+
+
+def write_evaluation(run_dir: Path, env_steps: int, statistics: dict, source: str = "training") -> None:
+    """Append one evaluation record to the run's evaluations.jsonl, as training (or a manual evaluation) would."""
+    settings = {"games": 4, "seed": 1000, "max_episode_steps": 64, "parallel_games": 4, "device": "cpu", "policy": "greedy"}
+    record = {
+        "timestamp": "2026-12-11T10:00:00+00:00", "source": source, "env_steps": env_steps, "checkpoint": None,
+        "settings": settings, "statistics": statistics, "outcomes": {}, "seconds": 0.1,
+    }
+    with evaluations_path(run_dir).open("a", encoding="utf-8") as file:
+        file.write(json.dumps(record) + "\n")
+
+
+def test_compare_groups_seed_runs_and_reports_mean_and_spread(client: TestClient, paths: AppPaths):
+    s1, s2 = make_run(paths, "g-s1", seed=0), make_run(paths, "g-s2", seed=1)
+    make_run(paths, "g-s3", seed=2, keep_checkpoints=False)  # keep_checkpoints does not change what is learned
+    make_run(paths, "g-s4", seed=3, learning_rate=1e-3)  # another config: not one of the group
+    make_run(paths, "h-s1")  # alone: no group
+    make_run(paths, "plain")
+    write_evaluation(s1, 16, {"mean_score": 1.0, "mean_steps_to_win": None})
+    write_evaluation(s1, 32, {"mean_score": 3.0, "mean_steps_to_win": None})
+    write_evaluation(s1, 64, {"mean_score": 100.0, "mean_steps_to_win": None}, source="manual")  # not a final training one
+    write_evaluation(s2, 32, {"mean_score": 5.0, "mean_steps_to_win": None})
+
+    names = ["plain", "g-s2", "g-s4", "h-s1", "g-s1", "g-s3"]
+    body = client.post("/api/compare", json={"runs": names}).json()
+    assert [group["name"] for group in body["seed_groups"]] == ["g"]
+    group = body["seed_groups"][0]
+    assert [(run["name"], run["seed"], run["state"], run["env_steps"]) for run in group["runs"]] == [
+        ("g-s1", 0, "idle", 32), ("g-s2", 1, "idle", 32), ("g-s3", 2, "idle", None),
+    ]
+    assert group["runs"][0]["statistics"]["mean_score"] == 3.0 and group["runs"][2]["statistics"] is None
+    score = group["statistics"]["mean_score"]
+    assert score["n"] == 2 and score["mean"] == pytest.approx(4.0) and score["std"] == pytest.approx(2**0.5)
+    assert group["statistics"]["mean_steps_to_win"] == {"mean": None, "std": None, "n": 0}
+
+    # Two runs of the other config make a second group of the same name; fewer than two seeds make none.
+    make_run(paths, "g-s5", seed=4, learning_rate=1e-3)
+    groups = client.post("/api/compare", json={"runs": [*names, "g-s5"]}).json()["seed_groups"]
+    assert [[run["name"] for run in group["runs"]] for group in groups] == [["g-s1", "g-s2", "g-s3"], ["g-s4", "g-s5"]]
+    assert groups[1]["statistics"] == {}  # neither has been evaluated
+    assert client.post("/api/compare", json={"runs": ["g-s1", "plain"]}).json()["seed_groups"] == []
+
+
+def test_seed_statistics_with_one_value_have_no_spread():
+    runs = [
+        {"name": f"x-s{k}", "config": {"train": {"seed": k}}, "status": {"state": "idle"}, "evaluations": evaluations}
+        for k, evaluations in ((1, [{"source": "training", "env_steps": 8, "statistics": {"mean_score": 2.0}}]), (2, []))
+    ]
+    (group,) = seed_groups(runs)
+    assert group["statistics"]["mean_score"] == {"mean": 2.0, "std": None, "n": 1}
+    assert sweep_requests("snake", "x", {"train": {"lr": 1}}, 5, 2)[1].config == {"train": {"lr": 1, "seed": 6}}
 
 
 # --------------------------------------------------------------------------- path traversal
@@ -1688,6 +1741,56 @@ def test_the_queue_is_one_for_all_games(multi_client: TestClient, multi_paths: A
     assert client.get("/api/runs", params={"game": "beacon"}).json() == []  # nothing started, nothing created
     assert client.get("/api/games").status_code == 200  # the queue file in the runs root is not mistaken for a game
     assert (multi_paths.runs_dir / "queue.json").is_file()
+
+
+def test_a_seed_sweep_queues_one_run_per_seed_all_or_none(queue_client: TestClient, paths: AppPaths):
+    client = queue_client
+    client.put("/api/queue/settings", json={"max_parallel": 0})  # paused: entries wait
+
+    def sweep(name: str, seeds: int, **train):
+        tables = tiny_tables(total_env_steps=LONG, **train)
+        return client.post("/api/queue/sweeps", json={"name": name, "config": tables, "seeds": seeds, "description": "repeat"})
+
+    response = sweep("a", 3, seed=7)
+    assert response.status_code == 201, response.text
+    entries = response.json()["entries"]
+    assert [(e["run"], e["kind"], e["description"], e["outcome"]) for e in entries] == [
+        (f"a-s{k}", "new", "repeat", "queued") for k in (1, 2, 3)
+    ]
+    queued = {entry.request.run: entry.request.config for entry in client.app.state.launcher.queue.entries()}
+    assert [queued[f"a-s{k}"]["train"]["seed"] for k in (1, 2, 3)] == [7, 8, 9]
+    assert all(queued[f"a-s{k}"]["train"]["learning_rate"] == queued["a-s1"]["train"]["learning_rate"] for k in (2, 3))
+    assert sweep("d", 2).json()["entries"][1]["run"] == "d-s2"  # no seed in the tables: the default seed 0, then 1
+    assert client.app.state.launcher.queue.entries()[-1].request.config["train"]["seed"] == 1
+
+    # All or none: one taken name (an existing run, or one waiting in the queue) refuses the whole sweep.
+    make_run(paths, "b-s2")
+    assert sweep("b", 3).status_code == 409
+    assert enqueue(client, "c-s3").status_code == 201
+    assert sweep("c", 3).status_code == 409
+    assert sweep("a", 2).status_code == 409
+    assert queue_runs(client) == (["a-s1", "a-s2", "a-s3", "d-s1", "d-s2", "c-s3"], [])
+
+    # Validated like a single run; 1 to MAX_SEEDS seeds.
+    assert sweep("e", 0).status_code == 422
+    assert sweep("e", 11).status_code == 422
+    assert sweep("e", 2, learning_rate=-1.0).status_code == 422
+    assert sweep("../e", 2).status_code == 422
+    assert sweep("e", 1).json()["entries"][0]["run"] == "e-s1"
+    assert len(client.get("/api/queue").json()["entries"]) == 7
+
+    # The runs go through the queue like any others: one at a time with max_parallel = 1.
+    for entry in client.get("/api/queue").json()["entries"]:
+        if not entry["run"].startswith("a-"):
+            assert client.delete(f"/api/queue/{entry['id']}").status_code == 200
+    client.put("/api/queue/settings", json={"max_parallel": 1})
+    wait_for_queue(client, ["a-s2", "a-s3"], ["a-s1"])
+    assert client.get("/api/runs/a-s1").json()["config"]["train"]["seed"] == 7
+    client.post("/api/runs/a-s1/stop")
+    wait_for_queue(client, ["a-s3"], ["a-s2"])
+    client.put("/api/queue/settings", json={"max_parallel": 0})
+    client.post("/api/runs/a-s2/stop")
+    wait_for_queue(client, ["a-s3"], [])
 
 
 # --------------------------------------------------------------------------- reward search

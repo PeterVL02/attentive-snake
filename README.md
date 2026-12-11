@@ -133,7 +133,7 @@ shows which way things move. `game.trails = false` removes them; then direction 
 frames (`env.history_length` above 1, or a temporal kind). The Watch tab draws each channel as a coloured
 layer with a legend.
 
-**Measured (Breakout, PPO, defaults, 1M env steps, greedy evaluation of 30 games; not a benchmark).**
+**Measured (Breakout, PPO, defaults, 1M env steps, greedy evaluation of 30 games; one or two seeds per row, see the table; not a benchmark).**
 Mean score, single seeds in brackets:
 
 | model | frames | seeds | trails on | trails off |
@@ -190,14 +190,14 @@ need a second learning player. Why PPO does not learn Boxing here is still open.
 
 | Tab | What it is for |
 |---|---|
-| **New training** | Pick a game, model, algorithm, reward scheme and settings (each with a description), and start a run or add it to the queue. |
+| **New training** | Pick a game, model, algorithm, reward scheme and settings (each with a description), and start a run or add it to the queue, or queue the same config with several seeds (`<name>-s1` …). |
 | **Runs** | Live status, score chart, log, config and history of a run, and its evaluations. Stop, resume, run an evaluation now, or **continue with changes** (a fork: a new run from a chosen checkpoint with edited rewards and training settings). |
 | **Queue** | Runs waiting to start, for all games. They start by themselves, oldest first, while fewer than "runs at once" (default 1) queue-started runs train. Saved in `runs/queue.json`. See [Training queue](docs/CLI.md#training-queue-app). |
 | **Reward search** | Let the reward adjust itself, judged by the real score. See [Reward search](#reward-search). |
 | **Architecture** | Diagram, text tree and parameter count for a config or an existing run. |
 | **Watch & attention** | Watch a checkpoint play, with the attention heatmap over the board (or bars per input number, or a coarse heatmap over an Atari screen; two-player Atari plays the model against a random player), and the action probabilities, Q-values or continuous action means. |
 | **Rewards** | Create and edit named reward schemes, with a live table of what a scheme pays. |
-| **Compare** | Score curves or evaluation metrics of several runs on one chart, and the config fields that differ. |
+| **Compare** | Score curves or evaluation metrics of several runs on one chart, the config fields that differ, and the mean and spread of the final evaluation of the runs of a seed sweep. |
 | **CLI cheat sheet** | The contents of [docs/CLI.md](docs/CLI.md). |
 
 ## Models
@@ -390,7 +390,7 @@ upward.
 - **Evaluations reproduce exactly only on the same device.** GPU and CPU can differ in the last bits and
   now and then pick a different action. With `keep_checkpoints = false` older evaluations cannot be re-checked.
 - **One-seed results are anecdotes.** Most measurements above are single runs; differences of a few points
-  are often within the noise.
+  are often within the noise. Queue a [seed sweep](docs/CLI.md#seed-sweeps) to repeat a config on several seeds.
 
 ## Development
 
