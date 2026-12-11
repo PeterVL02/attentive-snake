@@ -8,6 +8,7 @@ policy's input layout and action count come from the environment, so build the e
 first and pass it to ``make_policy``.
 """
 
+import functools
 from collections.abc import Sequence
 from typing import Protocol
 
@@ -17,6 +18,7 @@ from attentive_snake.config import ExperimentConfig
 from attentive_snake.env.action_space import action_space_of
 from attentive_snake.env.history_env import HistoryEnv
 from attentive_snake.env.match_vec_env import MatchVecEnv
+from attentive_snake.env.subproc_vec_env import SubprocVecEnv
 from attentive_snake.env.types import GameEnv, VecEnv
 from attentive_snake.env.vec_env import SyncVecEnv, env_seed
 from attentive_snake.games.registry import get_game
@@ -51,11 +53,25 @@ def make_env(config: ExperimentConfig, seed: int | None = None) -> HistoryEnv:
 
 def make_vec_env(config: ExperimentConfig) -> VecEnv:
     """The training environments, ``config.env.num_envs`` of them, seeded from ``config.train.seed``
-    (self-play matches for a game with several seats: ``make_self_play_env``)."""
+    (self-play matches for a game with several seats: ``make_self_play_env``).
+
+    ``config.env.workers`` 0 steps them in this process (``SyncVecEnv``); N >= 1 in N worker processes
+    (``SubprocVecEnv``, same results; close it when done: ``close_vec_env``).
+    """
     if get_game(config.game_name).make_match is not None:
         return make_self_play_env(config)
     seed = config.train.seed
-    return SyncVecEnv([make_env(config, env_seed(seed, i)) for i in range(config.env.num_envs)])
+    builders = [functools.partial(make_env, config, env_seed(seed, i)) for i in range(config.env.num_envs)]
+    if config.env.workers == 0:
+        return SyncVecEnv([build() for build in builders])
+    return SubprocVecEnv(builders, config.env.workers)
+
+
+def close_vec_env(env: VecEnv) -> None:
+    """End what ``env`` started (the worker processes of a ``SubprocVecEnv``); nothing for the others."""
+    close = getattr(env, "close", None)
+    if close is not None:
+        close()
 
 
 def make_self_play_env(config: ExperimentConfig) -> MatchVecEnv:

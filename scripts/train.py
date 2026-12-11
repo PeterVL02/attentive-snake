@@ -45,7 +45,7 @@ from attentive_snake.config.experiment_io import game_name_of
 from attentive_snake.config.fork_rules import require_forkable
 from attentive_snake.config.overrides import apply_overrides, parse_override
 from attentive_snake.evaluation.hook import PeriodicEvaluation
-from attentive_snake.factory import make_env, make_policy, make_trainer, make_vec_env
+from attentive_snake.factory import close_vec_env, make_env, make_policy, make_trainer, make_vec_env
 from attentive_snake.games.registry import DEFAULT_GAME, game_names, get_game
 from attentive_snake.run_dir import (
     chosen_checkpoint,
@@ -270,22 +270,25 @@ def main() -> None:
             save_experiment(config, config_path(run_dir))
 
             env = make_vec_env(config)
-            seed_everything(config.train.seed)
-            policy = make_policy(config, env)
-            print(diagram(policy))
-            save_diagram(policy, diagram_path(run_dir))
+            try:
+                seed_everything(config.train.seed)
+                policy = make_policy(config, env)
+                print(diagram(policy))
+                save_diagram(policy, diagram_path(run_dir))
 
-            logger = TeeLogger(ConsoleLogger(), JsonlLogger(metrics_path(run_dir)))
-            trainer = make_trainer(config, policy, env, logger, evaluation_hooks(config, run_dir))
-            if args.resume:
-                event = resume(trainer, run_dir, description)
-            elif args.fork:
-                event = fork(trainer, args.fork, source, description)
-            else:
-                event = RunEvent("start", 0, description)
-            append_event(run_dir, event)
-            with stop_on_signals() as stop:
-                records = trainer.train(stop)
+                logger = TeeLogger(ConsoleLogger(), JsonlLogger(metrics_path(run_dir)))
+                trainer = make_trainer(config, policy, env, logger, evaluation_hooks(config, run_dir))
+                if args.resume:
+                    event = resume(trainer, run_dir, description)
+                elif args.fork:
+                    event = fork(trainer, args.fork, source, description)
+                else:
+                    event = RunEvent("start", 0, description)
+                append_event(run_dir, event)
+                with stop_on_signals() as stop:
+                    records = trainer.train(stop)
+            finally:
+                close_vec_env(env)  # the worker processes of [env] workers
     except RunLocked as error:
         parser.error(str(error))
     if trainer.stopped_early:

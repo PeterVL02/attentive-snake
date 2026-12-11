@@ -77,6 +77,7 @@ clip_value_loss = false       # limit each update's change of a value prediction
 num_envs = 32
 history_length = 1            # with trails one frame shows how things move; with game.trails = false use 4 (or a temporal kind)
 history_actions = false       # add one-hot planes of the action that produced each frame
+workers = 0                   # processes that step the games at the same time (0 = in the training process); same results, faster on busy CPUs: try 2, then 4
 
 [evaluation]  # attentive_snake.evaluation.config.EvalConfig: greedy games played while training (scripts/evaluate.py: afterwards)
 interval = 250000             # env steps between evaluations (each saves a checkpoint); 0 = off
