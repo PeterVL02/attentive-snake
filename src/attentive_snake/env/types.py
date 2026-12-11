@@ -8,7 +8,8 @@ Layers, inner to outer:
   observation, no auto-reset.
 * ``SingleEnv`` (``env.history_env.HistoryEnv`` wraps a ``GameEnv``): adds frame stacking
   and optional action channels; this is what is watched and what a vector env holds.
-* ``VecEnv`` (``env.vec_env.SyncVecEnv`` holds N ``SingleEnv``): auto-reset, per-env seeds,
+* ``VecEnv`` (``env.vec_env.SyncVecEnv`` holds N ``SingleEnv``; ``env.subproc_vec_env.SubprocVecEnv``
+  steps them in worker processes, same results): auto-reset, per-env seeds,
   episode summaries; this is what the trainer drives.
 
 Self-play (games with several players, ``GameSpec.make_match``): a ``MatchEnv`` is one game

@@ -105,6 +105,16 @@ with 8 envs: about 1,250 env steps/s, 24 minutes. The greedy policy lost every p
 then took off: -19.8 at 1.4M and -17.4 at 1.8M, with long rallies. Pong is usually won after 5-10M steps;
 that run was not made.
 
+**Speed with `env.workers` (Pong, PPO, `cnn`, 8 envs; one machine, one measurement each).** `env.workers = N`
+steps the games in N worker processes at the same time instead of one after another in the training process; the
+results are exactly the same (see [the setting](docs/CLI.md#start-a-training-run)).
+
+| `env.workers` | env steps/s |
+|---|---|
+| 0 (default) | TODO: not measured yet |
+| 2 | TODO: not measured yet |
+| 4 | TODO: not measured yet |
+
 **Measured (Ms. Pac-Man, PPO, `cnn`, 1.8M env steps; one seed, not a benchmark).** Greedy evaluation of 5 games,
 in raw game points. Run (a) learns from clipped rewards (`reward.clip = true`, `ppo.normalize_returns = false`), run (b) from
 the real points with return normalisation (`reward.clip = false`, `ppo.normalize_returns = true`).

@@ -2,6 +2,7 @@
 
 Self-play training (``GameSpec.make_match``) fills the parallel environments with whole
 matches, one slot per seat, so ``env.num_envs`` must be a multiple of the game's ``seats``.
+Those matches also step in the training process only, so ``env.workers`` must be 0 for such a game.
 ``ExperimentConfig`` refuses anything else when it is built, so the app answers 422 and the
 CLI stops before training starts.
 """
@@ -23,5 +24,26 @@ def seat_problems(game_name: str, num_envs: int) -> list[str]:
 def require_whole_matches(game_name: str, num_envs: int) -> None:
     """``ValueError`` naming every problem of ``seat_problems``."""
     problems = seat_problems(game_name, num_envs)
+    if problems:
+        raise ValueError(" ".join(problems))
+
+
+def worker_problems(game_name: str, workers: int) -> list[str]:
+    """Plain-language reasons why the game cannot step in worker processes (``env.workers``; empty if it can).
+
+    Self-play matches step in the training process only (``MatchVecEnv``); ``SubprocVecEnv`` holds single-player games.
+    """
+    game = get_game(game_name)
+    if workers == 0 or game.make_match is None:
+        return []
+    return [
+        f"{game.title} trains by self-play, whose matches step in the training process only: env.workers must be 0, "
+        f"not {workers}."
+    ]
+
+
+def require_in_process_matches(game_name: str, workers: int) -> None:
+    """``ValueError`` naming every problem of ``worker_problems``."""
+    problems = worker_problems(game_name, workers)
     if problems:
         raise ValueError(" ".join(problems))

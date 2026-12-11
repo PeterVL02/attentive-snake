@@ -80,6 +80,7 @@ clip_value_loss = false       # limit each update's change of a value prediction
 num_envs = 8                  # 4 matches, 2 players each (must be even: one parallel game per player)
 history_length = 4            # the last 4 frames: one frame does not show which way anything moves
 history_actions = false       # true adds 18 constant planes per frame (the player's own action that produced it)
+workers = 0                   # must be 0: self-play matches step in the training process only
 
 [evaluation]  # attentive_snake.evaluation.config.EvalConfig: greedy games against a random player while training (scripts/evaluate.py: afterwards)
 interval = 500000             # env steps between evaluations (each saves a checkpoint); 0 = off

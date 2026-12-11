@@ -182,6 +182,9 @@ uv run python scripts/train.py --game lunar_lander --run-dir runs/lunar_lander/s
 # Normalisation layers in the network and weight decay in the optimizer (two separate switches, both off by default; PPO or DQN)
 uv run python scripts/train.py --game lunar_lander --run-dir runs/lunar_lander/dqn-norm-decay --set train.algorithm=dqn \
     --set model.layer_norm=true --set train.weight_decay=0.01
+
+# Step the 8 Atari games in 2 worker processes instead of one after another in the training process (same results)
+uv run python scripts/train.py --game atari --run-dir runs/atari/pong-2workers --set env.workers=2
 ```
 
 - `ppo.normalize_observations` rescales each number of a vector observation by its running mean and spread (clipped to
@@ -220,6 +223,17 @@ uv run python scripts/train.py --game lunar_lander --run-dir runs/lunar_lander/d
   normalisation layers and embeddings (positions, class token, actions) do not. It can be changed (switched on, off
   or to another value) when continuing a run under a new name (fork): the optimizer's moment estimates are carried
   over parameter by parameter. Not with `--resume`, which takes no training settings.
+- `env.workers` (default 0) is how many extra processes step the games. 0 steps all `num_envs` games one after
+  another in the training process, as before the setting existed. N >= 1 splits them into N blocks of neighbouring
+  games, one block per process, and the blocks step at the same time while the training process waits. The
+  observations, rewards, episode ends and metrics are exactly the same as with 0 (same seeds, same games), so only
+  the speed changes. It helps when stepping the games takes much of the time (Atari, MinAtar) and there are free CPU
+  cores; each process takes one core and its own memory (it loads the game and Python's libraries again). Start
+  with 2, then try 4, one training process at a time: several training processes with workers started together can
+  overload a small machine. At most `num_envs`; two-player (self-play) games refuse anything but 0. A stop (Ctrl-C,
+  the app's Stop) still finishes the update and saves: the workers ignore the signal and end with the training
+  process. It can be changed when continuing a run under a new name (fork); `--resume` keeps the run's value (edit
+  `env.workers` in the run's `config.toml` to change it).
 - `--no-keep-checkpoints` deletes the older checkpoints of the run each time a new one is saved, so only the
   latest remains (saved as `train.keep_checkpoints = false`). Deleted checkpoints can no longer be watched,
   continued from or re-evaluated. `--keep-checkpoints` (the default) keeps them all.

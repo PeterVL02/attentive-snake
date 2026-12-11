@@ -12,7 +12,7 @@ from typing import Any
 
 from attentive_snake.config.action_compatibility import require_compatible_actions
 from attentive_snake.config.observation_compatibility import require_normalizable_observations
-from attentive_snake.config.seat_compatibility import require_whole_matches
+from attentive_snake.config.seat_compatibility import require_in_process_matches, require_whole_matches
 from attentive_snake.evaluation.config import EvalConfig
 from attentive_snake.games.registry import DEFAULT_GAME, get_game
 from attentive_snake.models.config import ModelConfig
@@ -30,12 +30,15 @@ class EnvConfig:
     num_envs: int = field(default=64, metadata={"help": "How many games are played in parallel to collect experience. More games give a bigger, more varied batch per update."})
     history_length: int = field(default=1, metadata={"help": "How many of the most recent frames the model sees at once (1 = only the current one). More frames let it see how things have been moving."})
     history_actions: bool = field(default=False, metadata={"help": "Also tell the model which action was taken at each past frame. Only useful together with history_length above 1."})
+    workers: int = field(default=0, metadata={"help": "How many extra processes step the games (0 = the games step one after another in the training process). With 1 or more, the games are split between that many processes, which step at the same time. The results are exactly the same as with 0; it is only faster when stepping the games takes much of the time (Atari, MinAtar), and only with free CPU cores. Each process uses one core and its own memory: start with 2, then try 4, and keep it below the number of cores. At most num_envs. Not yet for two-player (self-play) games."})
 
     def __post_init__(self) -> None:
         if self.num_envs < 1:
             raise ValueError("num_envs must be positive.")
         if self.history_length < 1:
             raise ValueError("history_length must be at least 1.")
+        if not 0 <= self.workers <= self.num_envs:
+            raise ValueError(f"workers must be between 0 and num_envs ({self.num_envs}), not {self.workers}.")
 
 
 @dataclass(frozen=True)
@@ -49,7 +52,8 @@ class ExperimentConfig:
     value must be an instance of its ``settings_type``. A game with continuous actions under
     these rules refuses what needs discrete ones (``config.action_compatibility``); a game that is not
     described by numbers refuses observation normalisation (``config.observation_compatibility``); a game
-    with several players needs ``env.num_envs`` to hold whole matches (``config.seat_compatibility``).
+    with several players needs ``env.num_envs`` to hold whole matches and refuses ``env.workers``
+    (``config.seat_compatibility``).
     """
 
     game_name: str = DEFAULT_GAME
@@ -75,6 +79,7 @@ class ExperimentConfig:
         require_compatible_actions(self.game_name, self.game, self.train.algorithm, self.model.kind, self.env.history_actions)
         require_normalizable_observations(self.game_name, self.train.algorithm, self.algorithm_settings)
         require_whole_matches(self.game_name, self.env.num_envs)
+        require_in_process_matches(self.game_name, self.env.workers)
 
     def sections(self) -> dict[str, Any]:
         """``{section name: its dataclass}`` in file order (``[game]`` without its ``name``)."""
