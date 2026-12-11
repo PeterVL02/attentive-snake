@@ -86,7 +86,8 @@ uv run python scripts/train.py --game atari --run-dir runs/atari/venture --set g
 
 `game.title` picks one of `pong` (default, the easy one), `ms_pacman` (dense rewards), four
 sparse-reward games (`montezuma_revenge`, `pitfall`, `private_eye`, `venture`), and `breakout`, `space_invaders`,
-`freeway`, `qbert`, `asterix`, `beam_rider`, `alien`, `bank_heist`, `seaquest` (selectable, not trained or measured here).
+`freeway`, `qbert`, `asterix`, `beam_rider`, `alien`, `bank_heist`, `seaquest` (selectable, not trained or measured here), and `boxing` (see
+[Boxing](#why-ppo-does-not-learn-boxing)).
 `game.mode` and `game.difficulty` pick a variant of the title; empty means the title's default. In short:
 
 - Every title uses the same adapter and, with `game.full_action_space = true` (the default), the same 18
@@ -181,10 +182,35 @@ greedy win in 16 games at any evaluation up to 560k steps. Scripted tests of sea
 rollouts found no bug. The run was short and its learning rate was already near zero.
 
 **Single-player control (Boxing against the console's own opponent, PPO, `cnn`, the same settings, 2.2M env steps; one seed, not a benchmark).**
-Run from a temporary copy with Boxing added as a title, because it is not one of the `atari` titles. It did not learn
-either: entropy stayed between 2.58 and 2.89 (the maximum), explained variance between -0.05 and 0.02, and the greedy
-policy lost all 10 games at every evaluation (mean margin -41 at 0.5M steps, -20 at the end). So the failure does not
-need a second learning player. Why PPO does not learn Boxing here is still open.
+It did not learn either: entropy stayed between 2.58 and 2.89 (the maximum), explained variance between -0.05 and 0.02,
+and the greedy policy lost all 10 games at every evaluation (mean margin -41 at 0.5M steps, -20 at the end). So the
+failure does not need a second learning player. Boxing is now an `atari` title (`game.title = "boxing"`).
+
+#### Why PPO does not learn Boxing
+
+**No bug: under a near-random policy every Boxing state is worth about zero, so the value function has nothing to
+learn, and PPO must find the right punches from a noisy policy gradient alone.** Checked (one seed each, not a benchmark):
+
+- **The adapter is right.** Frames show both boxers and the clock, the 18 actions are distinct, and a random game
+  scores often (602 non-zero rewards in 20k random steps, of +-1 or +-2).
+- **The PPO code matches the reference** (GAE, clipped loss, advantage normalisation, gradient clipping), and the
+  policy does change (KL about 1e-3 per update, 5-10% of samples clipped).
+- **Weight initialisation is not it.** The convolutions and readout keep PyTorch's default init, whose features vary
+  about 40x less between Boxing frames than with the reference's orthogonal init. Two 700k-step runs with today's
+  Atari defaults, one per init, looked the same: explained variance between -0.05 and 0.06, entropy 2.6-2.9.
+- **Where the boxers stand predicts no reward.** From the console's memory (the boxers' positions), random play
+  scores more often when they are close (30% vs. 15% of 8-step windows), but in both directions: the mean is about 0
+  near and far, and position explains none of the next 8 steps' reward on held-out steps. The same `cnn`, trained
+  by plain regression on such frames, memorised its training frames (explained variance 0.9) and predicted nothing
+  on held-out ones.
+
+What decides a point is the action (punch when level with the opponent), not the state.
+
+**DQN learns it (Boxing, DQN, `cnn`, the Atari DQN defaults, 600k env steps in 25 minutes; one seed, not a benchmark).**
+DQN learns a value per action, which is exactly where Boxing's signal is. Greedy evaluations (5 games each) won by
++28.4 at 200k steps, +28.8 at 400k and +40.4 at 600k (some games ended early by knockout); the sampled training
+games rose from about -1 to +28. The PPO runs above were at -10 to -34 after 700k steps. For Boxing (and self-play on
+it), use DQN.
 
 ## The app
 

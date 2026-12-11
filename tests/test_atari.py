@@ -96,7 +96,8 @@ def test_the_titles_added_for_task_sequences_are_selectable():
         "seaquest": ("ALE/Seaquest-v5", "Seaquest"),
     }
     assert {key: (get_title(key).env_id, get_title(key).label) for key in added} == added
-    assert len(set(TITLE_KEYS)) == len(TITLES) == 15
+    assert len(set(TITLE_KEYS)) == len(TITLES) == 16
+    assert (get_title("boxing").env_id, get_title("boxing").label) == ("ALE/Boxing-v5", "Boxing")  # the single-player control of #59
 
 
 # --------------------------------------------------------------------------- game mode and difficulty
