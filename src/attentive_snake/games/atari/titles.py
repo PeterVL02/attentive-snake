@@ -30,6 +30,7 @@ TITLES: tuple[Title, ...] = (
     Title("alien", "ALE/Alien-v5", "Alien"),
     Title("bank_heist", "ALE/BankHeist-v5", "Bank Heist"),
     Title("seaquest", "ALE/Seaquest-v5", "Seaquest"),
+    Title("boxing", "ALE/Boxing-v5", "Boxing"),
 )
 
 TITLE_KEYS: tuple[str, ...] = tuple(title.key for title in TITLES)

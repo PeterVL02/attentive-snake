@@ -79,7 +79,7 @@ between the number's bounds. `continuous` is locked when forking (the network's 
 uv run python scripts/train.py --game atari --run-dir runs/atari/pong
 
 # Another title (pong, ms_pacman, montezuma_revenge, pitfall, private_eye, venture, breakout, space_invaders, freeway,
-# qbert, asterix, beam_rider, alien, bank_heist, seaquest) and a shorter budget
+# qbert, asterix, beam_rider, alien, bank_heist, seaquest, boxing) and a shorter budget
 uv run python scripts/train.py --game atari --run-dir runs/atari/pacman --set game.title=ms_pacman --steps 2000000
 
 # Another game mode and difficulty of a title (each title has its own numbers; an unavailable one is refused with the list)
