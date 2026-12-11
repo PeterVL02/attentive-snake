@@ -204,8 +204,13 @@ learn, and PPO must find the right punches from a noisy policy gradient alone.**
   by plain regression on such frames, memorised its training frames (explained variance 0.9) and predicted nothing
   on held-out ones.
 
-What decides a point is the action (punch when level with the opponent), not the state. A value-free learner of
-per-action values (DQN) is the natural next test.
+What decides a point is the action (punch when level with the opponent), not the state.
+
+**DQN learns it (Boxing, DQN, `cnn`, the Atari DQN defaults, 600k env steps in 25 minutes; one seed, not a benchmark).**
+DQN learns a value per action, which is exactly where Boxing's signal is. Greedy evaluations (5 games each) won by
++28.4 at 200k steps, +28.8 at 400k and +40.4 at 600k (some games ended early by knockout); the sampled training
+games rose from about -1 to +28. The PPO runs above were at -10 to -34 after 700k steps. For Boxing (and self-play on
+it), use DQN.
 
 ## The app
 
